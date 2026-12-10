@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Offline preflight and build of a portable public plugin from explicit inputs.
+"""Offline preflight and build of a Codex-format public plugin from explicit inputs.
 
 A successful preflight is not proof of ownership, deployment, authorization or review.
 """
 import argparse
 import json
+import ipaddress
 from pathlib import Path
 import re
 import struct
@@ -15,7 +16,6 @@ import zlib
 from package_public_candidate import ROOT, PREFIX, collect
 
 SEMVER = re.compile(r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$')
-SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/'
 REQUIRED_EVIDENCE = ('endpoint_ownership', 'authentication_contract', 'deployed_tool_scope', 'publisher_identity', 'policies', 'review_account', 'host_runs', 'video', 'region_and_commerce')
 
 
@@ -37,6 +37,11 @@ def url(value, label, offline=False):
     p = urlsplit(value)
     need(p.scheme == 'https' and p.hostname and not p.username and not p.password and not p.fragment and not p.query, 'invalid HTTPS URL: ' + label)
     host = p.hostname.lower()
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        address = None
+    need(address is None or address.is_global, 'non-public IP address: ' + label)
     need(not re.search(r'(^|[./\-_])(test|testing|staging|dev|localhost|internal)([./\-_]|$)', host + p.path.lower()), 'TEST/nonproduction URL: ' + label)
     if not offline:
         need(not (host.endswith(('.invalid', '.example', '.test', '.localhost')) or host in ('example.com', 'example.org', 'example.net')), 'synthetic URL: ' + label)
@@ -73,8 +78,8 @@ def png(data):
 def validate(config, base, offline=False):
     keys(config, ('manifest', 'mcp', 'assets', 'evidence'))
     m, connection = config['manifest'], config['mcp']
-    keys(m, ('$schema', 'name', 'version', 'description', 'author', 'extensions'))
-    need(m['$schema'] == SCHEMA + 'plugin.schema.json', 'invalid plugin schema')
+    keys(m, ('name', 'version', 'description', 'author', 'skills', 'mcpServers', 'interface', 'extensions'))
+    need(m['skills'] == './skills' and m['mcpServers'] == './.mcp.json', 'invalid component declarations')
     need(m['name'] == 'vantrecomb-procurement-plugin', 'unexpected plugin identity')
     need(isinstance(m['version'], str) and SEMVER.fullmatch(m['version']), 'invalid SemVer')
     string(m['description'], 'description')
@@ -82,10 +87,13 @@ def validate(config, base, offline=False):
     string(m['author']['name'], 'author.name', 120)
     keys(m['extensions'], ('com.openai',))
     ext = m['extensions']['com.openai']
-    keys(ext, ('interface', 'review', 'publication'))
-    interface = ext['interface']
-    keys(interface, ('displayName', 'shortDescription', 'longDescription', 'developerName', 'category', 'websiteURL', 'supportURL', 'privacyPolicyURL', 'termsOfServiceURL', 'logo', 'composerIcon'), ('defaultPrompt',))
+    keys(ext, ('review', 'publication'))
+    interface = m['interface']
+    keys(interface, ('displayName', 'shortDescription', 'longDescription', 'developerName', 'category', 'capabilities', 'websiteURL', 'supportURL', 'privacyPolicyURL', 'termsOfServiceURL', 'logo', 'composerIcon'), ('defaultPrompt',))
     for field, limit in [('displayName',30), ('shortDescription',30), ('longDescription',4000), ('developerName',80), ('category',80)]: string(interface[field], field, limit)
+    capabilities = interface['capabilities']
+    need(isinstance(capabilities, list) and len(capabilities) <= 20, 'invalid capabilities')
+    for capability in capabilities: string(capability, 'capability', 120)
     for field in ('websiteURL', 'supportURL', 'privacyPolicyURL', 'termsOfServiceURL'): url(interface[field], field, offline)
     prompts = interface.get('defaultPrompt', [])
     need(isinstance(prompts, list) and len(prompts) <= 3 and len(set(prompts)) == len(prompts), 'invalid defaultPrompt')
@@ -113,14 +121,12 @@ def validate(config, base, offline=False):
             keys(translation, (), ('subtitle', 'description'))
             need(bool(translation), 'empty translation')
             for field, value in translation.items(): string(value, field, 30 if field == 'subtitle' else 4000)
-    keys(connection, ('$schema', 'mcpServers'))
-    need(connection['$schema'] == SCHEMA + 'mcp.schema.json', 'invalid MCP schema')
+    keys(connection, ('mcpServers',))
     servers = connection['mcpServers']
     need(isinstance(servers, dict) and len(servers) == 1, 'exactly one MCP server required')
     name, server = next(iter(servers.items()))
     need(re.fullmatch('[a-z][a-z0-9_-]*', name) and not re.search('test|staging|private', name, re.I), 'invalid server name')
-    keys(server, ('type', 'url', 'extensions'))
-    need(server['type'] == 'streamable-http', 'unsupported MCP transport')
+    keys(server, ('url', 'extensions'))
     url(server['url'], 'MCP server', offline)
     keys(server['extensions'], ('com.openai',))
     keys(server['extensions']['com.openai'], ('auth',))
@@ -152,7 +158,7 @@ def validate(config, base, offline=False):
     # No evidence URLs are packaged: they document approvals separately.
     assets = config['assets']
     keys(assets, ('logo', 'composerIcon'))
-    files = {'plugin.json': (json.dumps(m, ensure_ascii=False, indent=2) + '\n').encode(), 'mcp.json': (json.dumps(connection, ensure_ascii=False, indent=2) + '\n').encode()}
+    files = {'.codex-plugin/plugin.json': (json.dumps(m, ensure_ascii=False, indent=2) + '\n').encode(), '.mcp.json': (json.dumps(connection, ensure_ascii=False, indent=2) + '\n').encode()}
     for key in ('logo', 'composerIcon'):
         need(interface[key] == './assets/' + key + '.png', 'invalid asset path')
         path = base / assets[key]
@@ -174,6 +180,11 @@ def write(files, output):
             info = zipfile.ZipInfo(PREFIX + path, (1980, 1, 1, 0, 0, 0))
             info.compress_type, info.create_system, info.external_attr = zipfile.ZIP_DEFLATED, 3, 0o100644 << 16
             archive.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+    with zipfile.ZipFile(output) as archive:
+        expected = {PREFIX + name: data for name, data in files.items()}
+        need(len(archive.namelist()) == len(expected) and set(archive.namelist()) == set(expected), 'archive member mismatch')
+        need(all(archive.read(name) == data for name, data in expected.items()), 'archive contents mismatch')
+        need(archive.testzip() is None, 'archive integrity failure')
 
 
 def main():
@@ -185,7 +196,8 @@ def main():
         files = validate(json.loads(args.input.read_text(encoding='utf-8')), args.input.parent)
         print('Local structural preflight passed. Evidence, server access and platform checks still require independent verification.')
         if args.output:
-            raise ValueError('submission ZIP blocked: published Agent Plugins MCP schema rejects the OpenAI OAuth extension; resolve and verify official contract first')
+            write(files, args.output)
+            print('Codex candidate ZIP:', args.output)
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
         p.exit(2, 'BLOCKED: ' + str(exc) + '\n')
 
