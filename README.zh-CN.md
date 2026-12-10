@@ -10,18 +10,15 @@ https://api.vantrecomb.com/mcp
 
 它与员工 ERP 和 TEST 系统分开。远程 MCP 连接与可选的[买家工作流 skill](skills/vantrecomb-buyer/SKILL.md) 是两回事：**连接不依赖 skill**；skill 只提供工作指引，不配置 OAuth，也不授予权限。
 
-**目前尚未完成端到端连接验证。** 已观察到该域的公开发现元数据，但这不能证明登录成功或公开客户端注册可用。所核对的 SITE 源码仅在明确启用时开放动态客户端注册，默认关闭；生产是否启用、是否存在可用公开注册客户端以及 ChatGPT 是否能成功完成授权，均尚未确证。若宿主无法取得受支持的 OAuth 客户端，请联系 VANTRE 支持确认连接方式；不要猜测客户端 ID、回调或凭据。ChatGPT 支持 CIMD 或 DCR 不代表 VANTRE 已启用其中任何一种。见[证据与待验项目](docs/installation/verification.md)。
+## 连接 MCP 客户端
 
-## 在 ChatGPT 网页连接
+**私有数据访问尚未完成端到端验证。** 正式 OAuth 发现信息未声明动态客户端注册（DCR）或客户端 ID 元数据文档（CIMD）。所核对源码仅在明确配置时启用 DCR，不能据此确定生产设置。客户端需要 VANTRE 支持的 OAuth 注册、服务接受的回调、兼容的远程 MCP 传输以及买家授权。可用的公开客户端和成功的买家登录尚未确证。请通过 [VANTRE 支持](https://www.vantrecomb.com/support)确认支持的客户端及注册方式；不要猜测客户端 ID、回调或凭据。见[证据与待验项目](docs/installation/verification.md)。
 
-以下是官方记录的界面路径，受账户、工作区权限和安全设置限制，名称也可能变化；请以 [OpenAI 自定义 MCP 指南](https://developers.openai.com/api/docs/guides/custom-mcp-server)为准。
+1. 在兼容 MCP 客户端的连接设置中输入上述服务器地址。使用客户端记录的远程 MCP 和 OAuth 流程，以及 VANTRE 接受的客户端注册。
+2. 核对所请求权限，再通过 VANTRE 买家的正常登录及同意流程授权。如有网站人机验证，只在正常网站流程中完成。
+3. 在客户端选择已连接的买家服务，从下面的只读提示开始。实际工具取决于部署及账户授权；客户端注册或授权失败时应停止并联系支持。
 
-1. 在 ChatGPT 网页打开 **Plugins → + → Add custom MCP server**。
-2. 输入名称（例如“VANTRE Buyer”）及上述服务器地址，选择账户实际支持的 OAuth 认证方式。若无法获得受支持的客户端，停止并联系 VANTRE 支持。
-3. 阅读连接风险提示并创建插件，在个人空间或允许的工作区安装。出现提示时，通过 VANTRE 买家正常登录及同意流程授权；先核对所请求权限。
-4. 在对话中用 `@` 选择已安装的连接，先尝试下列只读提示。实际可用工具和数据取决于部署、宿主及账户授权。
-
-正常网页登录可能要求人机验证；只在官网正常流程中完成，不要在对话或仓库中分享密码、验证码、令牌、客户端密钥或私有回调。不要使用员工或 TEST 身份访问买家数据。
+不要在对话或仓库中分享密码、验证码、令牌、客户端密钥或私有回调。不要使用员工或 TEST 身份访问买家数据。
 
 ## 三条只读试用
 
@@ -33,14 +30,7 @@ https://api.vantrecomb.com/mcp
 
 ## 可选复用 skill
 
-[`skills/vantrecomb-buyer`](skills/vantrecomb-buyer/SKILL.md) 仅含工作流指引，不带连接配置。使用前请先审阅。对于支持本地 skill 的 Codex 项目，可把该文件夹复制到项目的 `.agents/skills/` 后开启新会话；不要覆盖已有同名 skill。例如在目标项目目录执行：
-
-```sh
-mkdir -p .agents/skills
-cp -R /path/to/vantrecomb-ai-procurement/skills/vantrecomb-buyer .agents/skills/
-```
-
-将来源路径替换为本地检出路径；若目标已存在，先检查，不要执行复制。安装 skill 和连接 MCP 是独立步骤，实时数据仍需完成买家连接和授权。这是 Codex 本地 skill 的说明，未声称 ChatGPT 网页支持此安装方式。参见 [OpenAI skill 说明](https://developers.openai.com/plugins/concepts/skills)。
+[`skills/vantrecomb-buyer`](skills/vantrecomb-buyer/SKILL.md) 文件夹仅含工作流指引，不带连接配置。使用前请审阅，并遵循所选客户端的安装说明，将整个文件夹复制到该客户端支持的 skill 位置；不要覆盖已有同名 skill。安装 skill 和连接 MCP 是独立步骤，实时数据仍需完成买家连接和授权。各客户端对 skill 发现和安装的支持可能不同。
 
 ## 隐私和业务操作
 
@@ -50,7 +40,7 @@ cp -R /path/to/vantrecomb-ai-procurement/skills/vantrecomb-buyer .agents/skills/
 
 ## 常见问题
 
-- **没有自定义 MCP 入口：**确认使用 ChatGPT 网页，并检查账户、工作区管理员和安全策略是否允许。
+- **没有远程 MCP 入口：**确认客户端支持远程 MCP 连接，并检查账户、工作区管理员和安全策略是否允许。
 - **OAuth 客户端、登录或权限错误：**核对正式地址和买家身份，通过宿主正常重新连接；可用客户端或注册路径可能尚未就绪，联系 VANTRE 支持。不要复制凭据或转用 TEST/员工权限。
 - **403、工具不可用或无结果：**停止依赖操作并如实报告。网站安全验证走正常网页流程，不得绕过；发现元数据或列出工具不等于已授权业务操作成功。
 
