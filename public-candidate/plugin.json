@@ -1,0 +1,6 @@
+{
+  "name": "vantrecomb-procurement-plugin",
+  "version": "",
+  "description": "Buyer-authorized VANTRE sourcing and procurement follow-up.",
+  "skills": "./skills"
+}
